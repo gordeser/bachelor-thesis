@@ -1,0 +1,66 @@
+grafana:
+  adminUser: admin
+  adminPassword: admin
+
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    hosts:
+      - grafana.10.119.68.38.sslip.io
+    path: /
+
+prometheus:
+  # https://stackoverflow.com/questions/69466567/why-is-it-that-my-prometheus-operator-servicemonitor-needs-a-release-label-to
+  # do not require label "release: prometheus" to select crds
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+  
+  # for debugging purposes
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    hosts:
+      - prometheus.10.119.68.38.sslip.io
+    paths:
+      - /
+
+alertmanager:
+  # for debugging purposes
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    hosts:
+      - alertmanager.10.119.68.38.sslip.io
+    paths:
+      - /
+
+prometheus-node-exporter:
+  extraArgs:
+    # enable systemd collector
+    - --collector.systemd
+  
+  # mount dbus so systemd collector can work
+  extraHostVolumeMounts:
+    - name: dbus-socket
+      hostPath: /run/dbus/system_bus_socket
+      mountPath: /var/run/dbus/system_bus_socket
+      readOnly: true
+    
+    - name: systemd-private
+      hostPath: /run/systemd/private
+      mountPath: /run/systemd/private
+      readOnly: true
+  
+  # root access is required for dbus and systemd
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    runAsNonRoot: false

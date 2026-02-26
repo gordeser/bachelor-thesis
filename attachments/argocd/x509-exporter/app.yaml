@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: x509-certificate-exporter
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.enix.io
+      chart: x509-certificate-exporter
+      targetRevision: 3.19.1
+      helm:
+        releaseName: x509-certificate-exporter
+        valueFiles:
+          - $values/argocd/x509-exporter/values.yaml
+
+    - repoURL: https://gitlab.fit.cvut.cz/gordeser/bachelor-thesis-infra.git
+      targetRevision: main
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prometheus
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

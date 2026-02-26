@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opentelemetry-demo
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # OpenTelemetry Demo Helm chart
+    - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-demo
+      targetRevision: 0.39.0
+      helm:
+        releaseName: opentelemetry-demo
+        valueFiles:
+          - $values/argocd/otel-demo/values.yaml
+    
+    # Values configuration
+    - repoURL: https://gitlab.fit.cvut.cz/gordeser/bachelor-thesis-infra.git
+      targetRevision: main
+      ref: values
+
+    # Additional manifests
+    - repoURL: https://gitlab.fit.cvut.cz/gordeser/bachelor-thesis-infra.git
+      targetRevision: main
+      path: argocd/otel-demo/manifests
+      directory:
+        recurse: true
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: otel-demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

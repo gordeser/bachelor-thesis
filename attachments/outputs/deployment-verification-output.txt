@@ -1,0 +1,57 @@
+gordeser@gordeser:~$ kubectl -n argocd get applications
+NAME                        SYNC STATUS   HEALTH STATUS
+blackbox-exporter           Synced        Healthy
+k8s-infra                   Synced        Healthy
+opentelemetry-demo          Synced        Healthy
+prometheus                  Synced        Healthy
+signoz                      Synced        Healthy
+x509-certificate-exporter   Synced        Healthy
+
+gordeser@gordeser:~$ kubectl -n prometheus get pods
+NAME                                                              READY   STATUS    RESTARTS   AGE
+alert-receiver-5dbd5cdcc-x6h6w                                    1/1     Running   0          16h
+alertmanager-prometheus-kube-prometheus-alertmanager-0            2/2     Running   0          16h
+blackbox-exporter-prometheus-blackbox-exporter-6774bc445d-5rdld   1/1     Running   0          18h
+prometheus-grafana-66df7fb9f6-qp4kv                               3/3     Running   0          28h
+prometheus-kube-prometheus-operator-5759575cdb-qpxwz              1/1     Running   0          28h
+prometheus-kube-state-metrics-6c8cdf79ff-8vljk                    1/1     Running   0          28h
+prometheus-prometheus-kube-prometheus-prometheus-0                2/2     Running   0          19h
+prometheus-prometheus-node-exporter-hqmmz                         1/1     Running   0          28h
+prometheus-prometheus-node-exporter-rj46h                         1/1     Running   0          28h
+x509-certificate-exporter-7476cb8f58-w9n4z                        1/1     Running   0          19h
+
+gordeser@gordeser:~$ kubectl -n signoz get pods
+NAME                                          READY   STATUS      RESTARTS      AGE
+chi-signoz-clickhouse-cluster-0-0-0           1/1     Running     0             26h
+k8s-infra-otel-agent-qz2x8                    1/1     Running     0             142m
+k8s-infra-otel-agent-sw94q                    1/1     Running     0             142m
+k8s-infra-otel-deployment-98fdcc947-lpwcv     1/1     Running     0             142m
+signoz-0                                      1/1     Running     0             26h
+signoz-clickhouse-operator-554f9bcb98-h6fpn   2/2     Running     2 (26h ago)   26h
+signoz-otel-collector-7dd559f99d-kdng9        1/1     Running     0             26h
+signoz-schema-migrator-async-init-xwdsc       0/1     Completed   0             98m
+signoz-schema-migrator-sync-init-tg6qg        0/1     Completed   0             99m
+signoz-zookeeper-0                            1/1     Running     0             26h
+
+gordeser@gordeser:~$ kubectl -n otel-demo get pods
+NAME                               READY   STATUS    RESTARTS      AGE
+accounting-5f54ff898-m8jzg         1/1     Running   0             16m
+ad-855dcb7f6f-np7g4                1/1     Running   0             16m
+cart-8997fd866-s4jp2               1/1     Running   0             16m
+checkout-686f4c9674-kht2h          1/1     Running   2 (15m ago)   16m
+currency-d5b55c87b-cnf2p           1/1     Running   0             16m
+email-7b674b7fdc-m4l5b             1/1     Running   0             16m
+flagd-74778d9954-tldh9             2/2     Running   0             16m
+fraud-detection-5bc48d8f58-vdvm9   1/1     Running   0             16m
+frontend-78c668c47c-g8v7l          1/1     Running   0             16m
+frontend-proxy-85d954ffcc-cswf8    1/1     Running   0             16m
+image-provider-67f646775-589hs     1/1     Running   0             16m
+kafka-6749d6f7c9-l6n6k             1/1     Running   0             16m
+load-generator-ff6c8b8c8-lbzwv     1/1     Running   0             16m
+payment-cbf997bbd-s45bp            1/1     Running   0             16m
+postgresql-9d6cf876c-pk9rb         1/1     Running   0             16m
+product-catalog-6d6f6c4f45-dd89l   1/1     Running   0             16m
+quote-654dc7bb85-kvgb5             1/1     Running   0             16m
+recommendation-5f4bbf87c7-rp7mx    1/1     Running   0             16m
+shipping-54b59c7cf8-vz4kx          1/1     Running   0             16m
+valkey-cart-7cd899c578-f46hv       1/1     Running   0             16m

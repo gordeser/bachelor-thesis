@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oneyear-cert
+  namespace: otel-demo
+type: kubernetes.io/tls
+stringData:
+  tls.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBbzCCASGgAwIBAgIUNKlQYX5LXQvSXF9v5Dh+qYqYuHIwBQYDK2VwMBYxFDAS
+    BgNVBAMMC2V4YW1wbGUuY29tMB4XDTI2MDEwMTIwMjg0NloXDTI3MDEwMTIwMjg0
+    NlowFjEUMBIGA1UEAwwLZXhhbXBsZS5jb20wKjAFBgMrZXADIQB3V4hpysLTvPk2
+    k1TEAyPTsKH8o/6cnlD0dzI2zLvtfaOBgDB+MB0GA1UdDgQWBBR6mzF9fi+ZLrMF
+    B4tQwmn4zcft9zAfBgNVHSMEGDAWgBR6mzF9fi+ZLrMFB4tQwmn4zcft9zAPBgNV
+    HRMBAf8EBTADAQH/MCsGA1UdEQQkMCKCC2V4YW1wbGUuY29tgg0qLmV4YW1wbGUu
+    Y29thwQKAAABMAUGAytlcANBAJC1srKox5KH25rynuU2Vsmfv1XAthlb7oZ33U6I
+    Y9UoqlcC3NyLF1+sIzWcIyEQqJ6QKfwJpYTfA2Ipww7tKgM=
+    -----END CERTIFICATE-----
+  tls.key: |
+    -----BEGIN PRIVATE KEY-----
+    MC4CAQAwBQYDK2VwBCIEIPcL/E9QAA25BW8RWNlyn5D0TgrxTw8ItxoFIc3sVUSd
+    -----END PRIVATE KEY-----
+
+
+

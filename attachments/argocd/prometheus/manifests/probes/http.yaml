@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: http-endpoints
+  namespace: prometheus
+spec:
+  jobName: blackbox-http
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.prometheus.svc:9115
+  module: http_2xx
+  targets:
+    staticConfig:
+      static:
+        - http://grafana.10.119.68.38.sslip.io/
+        - http://argocd.10.119.68.38.sslip.io/healthz
+        - http://demo.10.119.68.38.sslip.io/
+        - http://nonexistenthost.io/

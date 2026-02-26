@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: blackbox-rules
+  namespace: prometheus
+spec:
+  groups:
+  - name: blackbox.rules
+    rules:
+    - alert: EndpointProbeDown
+      expr: probe_success == 0
+      for: 2m
+      labels:
+        severity: warning
+        notify: webhooksite
+      annotations:
+        summary: "Blackbox probe failed"
+        description: "Probe to {{ $labels.instance }} is failing."

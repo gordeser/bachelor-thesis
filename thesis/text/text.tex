@@ -1,0 +1,1140 @@
+\chapter*{Introduction}\addcontentsline{toc}{chapter}{Introduction}\markboth{Introduction}{Introduction}
+
+\setcounter{page}{1}
+
+Kubernetes has become a common platform for running applications, especially those built as microservices and deployed through automated delivery pipelines.
+However, the distributed nature of containerized environments increases operational complexity, as failures may originate from multiple layers, and diagnosing them without sufficient telemetry can be time-consuming and challenging.
+
+Atos operates Kubernetes clusters for microservices applications deployed using a GitOps workflow.
+The current monitoring approach is based solely on alarms, which provides limited context for troubleshooting in Kubernetes.
+As a result, a monitoring solution is needed that enhances the observability of both the cluster and the applications running within it.
+
+This thesis addresses the problem by comparing monitoring approaches and tools in a containerized environment and by implementing a monitoring solution for a Kubernetes test cluster.
+The goal of this thesis is to define requirements based on stakeholder needs and to design, implement, and evaluate a monitoring solution that meets these requirements.
+
+
+\chapter{Software Architecture and Deployment Background}
+
+
+\section{Monolithic and microservice architectures}
+
+Monolithic architecture represents the traditional approach to software development, where all business functionality is implemented and executed within a single codebase~\cite{ibm-monolith}.
+Although monolithic architecture offers certain advantages, such as simple deployment and more straightforward development, it also has drawbacks: individual components cannot be scaled independently, an error in any part of the application may cause an outage of the whole system, and even a minor modification to one component requires redeploying the entire application~\cite{atlassian:microservices}.
+
+In a microservice architecture, the application is divided into a set of small, independent services, where each service handles exactly one responsibility and communicates with the others through API calls.
+This approach resolves the drawbacks of monolithic architecture.
+At the same time, microservice architecture makes debugging more complex, as each service has its own set of logs and may run on multiple machines simultaneously~\cite{atlassian:microservices}.
+
+A distributed system consists of multiple processes deployed on separate, independent computing nodes that coordinate resource usage to achieve a shared goal.
+Microservices are commonly deployed as containers, and running multiple container instances of the same microservice on different nodes distributes the application load across the infrastructure, thereby forming a distributed system~\cite{essentials-of-cloud-computing,atlassian:distributed-systems}.
+
+
+\section{Containers orchestration}
+
+Container orchestration is the process of automating the deployment, scaling, networking, and overall lifecycle management of containers.
+Kubernetes is an open-source container orchestration system that was initially developed by Google and later contributed to the Cloud Native Computing Foundation~\cite{cncf:about, redhat:orchestration}.
+
+\subsection{Containerization}
+
+Containerization is based on operating-system-level virtualization, where multiple isolated user spaces, called containers, share a single host kernel. 
+Virtualization is a technology that allows the creation of several virtual environments to run on a single physical machine~\cite{virtualization}. 
+The kernel provides mechanisms that separate different containers from one another and ensure each runs in its own isolated environment, allowing several containers to run on the same host while remaining logically independent.
+Each container runs in its own user space and is created from a container image, a reusable package that bundles the application code together with the required dependencies. 
+The creation and execution of containers are handled by a container runtime, a software responsible for building container images and managing containers on the host system~\cite{container-virtualization}.
+
+\subsection{Kubernetes}
+
+A running instance of Kubernetes is referred to as a Kubernetes cluster.
+As shown in Figure~\ref{fig:kubernetes-cluster-architecture}, the Kubernetes cluster consists of a control plane and a set of worker machines, called nodes~\cite{kubernetes:cluster-architecture}. 
+
+The control plane is a machine that is responsible for exposing the Kubernetes API and managing the worker nodes~\cite{kubernetes:term-control-plane}.
+The nodes receive instructions from the control plane via the Kubernetes API and do the work of running the applications. 
+The nodes consist of pods, each of which represents a single instance of an application and consists of one or more containers that share resources~\cite{kubernetes:nodes}.
+Typically, a pod runs a single main container, but it may also host sidecar containers that provide additional functionality such as monitoring~\cite{kubernetes:pods}.
+
+Control plane components manage the overall state of the Kubernetes cluster. 
+It includes the \texttt{kube-api-server}, which exposes the Kubernetes API, and \texttt{etcd}, a key-value store that stores the Kubernetes cluster state.
+The \texttt{kube-scheduler} is responsible for assigning newly created Pods to a node. 
+The \texttt{kube-controller-manager} runs controllers that monitor the cluster's state and apply changes through the Kubernetes API to align the current state with the desired state.
+Optionally, a \texttt{cloud-controller-manager} can be used to integrate the Kubernetes cluster with cloud provider.~\cite{kubernetes:cluster-architecture}
+
+Node components run on every node to keep pods running and provide the runtime environment to the Kubernetes cluster. 
+The components on a node include the \texttt{kubelet}, a container runtime, and the \texttt{kube-proxy}. 
+\texttt{kubelet} is a service that receives specifications of pods and ensures that containers in a Pod are running and healthy as described in the specification.
+A container runtime must implement Container Runtime Interface (CRI), which defines how the kubelet communicates with the local runtime environment, allowing Kubernetes to start containers in a pod~\cite{kubernetes:cri}. 
+The optional \texttt{kube-proxy} is a network proxy that maintains network rules on nodes, allowing network communication to pods from connections both inside and outside the Kubernetes cluster~\cite{kubernetes:cluster-architecture}.
+
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{images/kubernetes-cluster-architecture}
+    \caption[Kubernetes cluster architecture diagram]{Kubernetes cluster architecture diagram~\cite{kubernetes:cluster-architecture}}
+    \label{fig:kubernetes-cluster-architecture}
+\end{figure}
+
+
+\section{Infrastructure as Code}
+
+Infrastructure as Code (IaC) is a practice in which infrastructure resources are described in code within configuration files, rather than being manually configured. 
+These files define the desired state of the environment and are processed by automation tools that provision and configure the resources accordingly.
+IaC configurations are typically stored in a version control system~\cite{redhat:what-is-iac}.
+
+There are two approaches to IaC:
+\begin{itemize}
+  \item In the \textbf{declarative approach}, the configuration specifies only the desired state of the system. At the same time, the automation tool is responsible for computing and applying the necessary steps to achieve this. 
+  \item In the \textbf{imperative approach}, the configuration describes commands that must be executed by the automation tool to reach the desired state~\cite{redhat:what-is-iac}.
+\end{itemize}
+
+An example of declarative IaC is Kubernetes manifests, which define the desired state of resources in a Kubernetes cluster~\cite{kubernetes:manifest}.
+
+\subsection{Git-based repository structure}
+
+When infrastructure definitions are maintained in Git, it is common to organize them into separate repositories based on their responsibilities: 
+\begin{itemize}
+  \item \textbf{Application repository} contains the application source code and the IaC configurations required to deploy the application (for example, Kubernetes manifests).
+  \item \textbf{Environment repository} contains the configuration of the deployment environment. It specifies which applications, infrastructure components, and supporting services (for example, databases) should be running~\cite{gitops-the-evolution-of-devops}.
+\end{itemize}
+
+
+\subsection{Push-based deployment workflow}
+
+As illustrated in Figure~\ref{fig:push-based-workflow}, in a push-based deployment workflow, IaC is combined with continuous integration and continuous delivery (CI/CD) pipelines that automate environment updates.
+When a change is pushed to the application repository, a CI pipeline builds the application artifacts and updates the corresponding configuration in the environment repository.
+A subsequent CD pipeline applies the updated IaC to the target environment, ensuring the current state aligns with the desired state defined in the repository~\cite{gitops-the-evolution-of-devops}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.4\linewidth]{images/push-based-workflow.pdf}
+    \caption[Push-based deployment workflow diagram]{Push-based deployment workflow diagram~\cite{gitops-the-evolution-of-devops}}
+    \label{fig:push-based-workflow}
+\end{figure}
+
+\pagebreak
+
+\subsection{Pull-based deployment workflow and GitOps}
+
+In a pull-based deployment workflow, as shown in Figure~\ref{fig:pull-based-workflow}, the reconciliation logic is moved into the target environment.
+An operator component is deployed inside the environment and configured to continuously monitor a repository that contains the declarative descriptions of the environment.
+The operator periodically compares the current environment state with the desired state stored in the repository.
+Whenever a difference is detected, the operator automatically reconciles the environment to match the configuration in the repository~\cite{gitops-the-evolution-of-devops,weaveworks:gitops}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.3\linewidth]{images/pull-based-workflow.pdf}
+    \caption[Pull-based deployment workflow diagram]{Pull-based deployment workflow diagram~\cite{gitops-the-evolution-of-devops}}
+    \label{fig:pull-based-workflow}
+\end{figure}
+
+This pull-based deployment workflow is commonly referred to as GitOps.
+GitOps is a specific approach to implementing continuous delivery in Kubernetes clusters, where Git serves as the single source of truth for the desired state of both infrastructure and applications.
+The desired state must be defined declaratively as IaC.
+GitOps implementations are realized by tools such as Kubernetes operators, controllers that implement a reconciliation loop inside the cluster~\cite{gitops-the-evolution-of-devops,weaveworks:gitops}.
+
+
+
+\chapter{Observability}
+
+\section{Monitoring vs observability}
+
+Monitoring is the process of collecting and analyzing system data to verify that a system operates as expected. 
+It relies on predefined metrics and thresholds to report overall system health and to trigger alerts when failures or unusual behavior are detected~\cite{aws:monitoring-vs-observability}.
+
+As applications evolve into microservice-based distributed systems, it becomes increasingly complex to anticipate how exactly they will fail.
+The number of components, their interactions, and the variety of failure modes (ways in which a system can fail or produce an unacceptable outcome~\cite{failure-modes}) make it impractical to define alerts for every possible situation.
+In such environments, focusing only on individual metrics provides a narrow view of the system and is often insufficient for resolving complex incidents~\cite{distributed-systems-observability}.
+
+Observability addresses this limitation by providing visibility into the internal state of a system based on the data it produces, such as logs, metrics, and traces. 
+It extends traditional monitoring by giving both an overall view of system health and more detailed information about its failure modes~\cite{distributed-systems-observability}.
+
+
+
+\section{Pillars of observability}
+
+Logs, metrics, and traces are commonly referred to as the three pillars of observability. 
+Each pillar reveals different aspects of how the system behaves and performs~\cite{distributed-systems-observability}.
+
+\pagebreak
+
+\subsection{Event logs}
+
+Logs are detailed records of events that occurred within a system over time. 
+They are timestamped information that can be represented in three formats: plaintext, structured, and binary. 
+Logs provide context about system behavior, helping engineers understand what happened before, during, and after a problem~\cite{distributed-systems-observability}.
+
+\subsection{Metrics}
+
+Metrics are numeric measurements of system performance and resource utilization collected over time. 
+They can be aggregated, stored, and visualized, revealing information about the overall system health.
+Metrics are also used to trigger alerts based on configured thresholds~\cite{distributed-systems-observability}.
+
+\subsection{Traces}
+
+Traces are records that describe how a single request moves through multiple components of a distributed system. 
+In distributed tracing, a trace consists of spans, each representing an operation within a component along with its associated timing information. 
+This makes it possible to see which components were involved in processing the request and where latency or failure occurred~\cite{distributed-systems-observability}.
+
+
+\section{Application observability in Kubernetes}
+
+\subsection{Application metrics}
+
+To collect metrics, applications are instrumented to expose metrics over HTTP endpoints.
+In a Kubernetes environment, a monitoring system within the cluster periodically scrapes application metric endpoints itself, a technique known as a pull-based approach.
+Kubernetes service discovery is used to automatically find pods and services that expose metric endpoints.
+The collected metrics can then be labeled with metadata such as namespace~\cite{kubernetes:namespaces}, pod, and service~\cite{kubernetes:service} names.
+In some cases, applications use a push-based approach, where they send metrics to an intermediate component, which then forwards them to the monitoring backend.
+Alerting rules evaluate the collected metrics against defined thresholds and generate alerts, which can be grouped by common labels so that related problems in multiple pods of the same service are handled as a single incident.
+
+\pagebreak
+
+\subsection{Application logging}
+
+Application logs in Kubernetes are produced by containers running inside pods.
+Applications write their logs to the standard output (\texttt{stdout}) and standard \\ error (\texttt{stderr}) streams, which are captured by the container runtime and stored as log files on the node.
+Log collectors are usually deployed as \\ DaemonSets~\cite{kubernetes:daemonsets} on each node, where they read container log files, enrich them with Kubernetes metadata, and forward them to a logging backend~\cite{kubernetes:logging}.
+
+\subsection{Distributed tracing for microservices}
+
+Distributed tracing is used to observe how individual requests propagate through multiple microservices running in the Kubernetes cluster.
+Each request is \\ assigned a unique trace identifier, which is passed between services via metadata in the request headers.
+The application code is instrumented with a library that implements tracing functionality to create spans, which describe the operations performed by each service along with their timing information.
+A tracing collector, running inside the cluster, receives spans from the instrumented applications and sends them to a tracing backend for storage and analysis.
+
+\subsection{OpenTelemetry}
+
+OpenTelemetry is an open-source observability framework hosted by the Cloud Native Computing Foundation, created by merging the OpenTracing~\cite{opentracing} and OpenCensus~\cite{opencensus} projects.
+It consists of APIs, language SDKs, and instrumentation libraries that allow applications to emit telemetry in a standardized format~\cite{otel:what-is-otel}.
+OpenTelemetry Collector is a service that receives telemetry data from instrumented applications, optionally processes it, and exports it to one or more observability backends~\cite{otel:collector}.
+
+
+\chapter{Monitoring Tools Overview}
+
+
+\section{Prometheus}
+\label{sec:prometheus-overview}
+
+Prometheus is a monitoring and alerting tool that was initially developed at SoundCloud~\cite{prometheus:soundcloud}.
+In 2016, it became an independent open-source project hosted by the Cloud Native Computing Foundation~\cite{prometheus:overview}.
+
+Prometheus implements a multi-dimensional time series database (TSDB), where a name and a set of key-value label pairs identify each metric. 
+It also provides the Prometheus Query Language (PromQL) to work with this data.
+A Prometheus server runs as a single-node component that does not depend on distributed storage and keeps the collected time series locally~\cite{prometheus:overview}.
+
+The Prometheus architecture, as shown in Figure~\ref{fig:prometheus-architecture}, includes a core server that scrapes and stores time series data in TSDB.
+It also provides client libraries for application instrumentation and the Pushgateway to handle metrics from short-lived processes.
+Exporters are used to collect data from third-party systems that cannot expose Prometheus metrics directly.
+An Alertmanager component is responsible for alert processing and notification delivery.
+Instrumented jobs and exporters expose their metrics via HTTP endpoints, while short-lived jobs send them to the Pushgateway.
+The Prometheus server periodically collects these metrics, stores them in the local time series database, and uses them both to derive aggregated series and to trigger alerts.
+The collected data can be visualized using the built-in Prometheus web UI or third-party tools, most commonly Grafana~\cite{grafana, prometheus:overview}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{images/prometheus-architecture}
+    \caption[Prometheus architecture diagram]{Prometheus architecture diagram~\cite{prometheus:overview}}
+    \label{fig:prometheus-architecture}
+\end{figure}
+
+\pagebreak
+
+\section{Icinga}
+\label{sec:icinga-overview}
+
+
+Icinga is an open-source monitoring system that checks the availability of network resources and sends notifications about outages.
+The project originated as a fork of Nagios~\cite{nagios:about}, and later introduced Icinga 2 as an entirely rewritten monitoring core that is actively developed~\cite{icinga2:about}.
+
+The basic Icinga deployment consists of Icinga 2 and Icinga Web 2~\cite{icinga:get-started}.
+Icinga 2 schedules and executes service and host checks, evaluates their states, and exposes monitoring data via its API~\cite{icinga2:about}.
+The functionality can be extended with modules and community plugins~\cite{icinga2:service-monitoring}.
+Icinga Web 2 provides the web interface and extensible framework for additional modules and plugins~\cite{icingaweb2:about}.
+Figure~\ref{fig:icinga-architecture} summarizes the architecture of Icinga components and illustrates their data flow.
+
+Icinga DB organizes monitoring data flow and persistence.
+It utilizes Icinga 2 with the \texttt{icingadb} feature to synchronize its state with Redis, the Icinga DB daemon, which processes and persists the data in a relational database, and the Icinga DB Web module, which visualizes the stored data and interacts with the Icinga 2 API~\cite{icinga:db}.
+
+Icinga for Kubernetes monitors the state and recent changes of Kubernetes objects.
+Its daemon monitors configuration and status changes via the Kubernetes API and stores them in a relational database, while the Web module visualizes resources and their state.
+
+Icinga Notifications is a set of components for processing events, managing incidents, and sending notifications.
+Its daemon receives events from sourcesfailure-modes such as Icinga DB or Icinga for Kubernetes, stores them in a relational database, and routes notifications to configured recipients.
+The daemon read its configuration from the same database, while the Icinga Notifications Web module provides a web interface for configuration changes and event inspection~\cite{icinga:notifications}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{images/icinga-architecture}
+    \caption[Icinga architecture diagram]{Icinga architecture diagram~\cite{icinga:db,icinga:kubernetes,icinga:notifications}}
+    \label{fig:icinga-architecture}
+\end{figure}
+
+
+\section{Grafana Loki}
+\label{sec:loki-overview}
+
+Grafana Loki is an open-source log aggregation system developed and maintained by Grafana Labs~\cite{grafana-labs}.
+In Loki, log entries are grouped into log streams identified by labels (key--value pairs), which are used to organize and query the data.
+Log data is compressed and stored as chunks, while the index is built from log metadata (labels) and acts as a table of contents for locating the corresponding chunks~\cite{loki-overview}.
+
+Logs are queried using LogQL, a query language similar to the Prometheus PromQL.
+LogQL selects streams using label selectors and can optionally apply a log pipeline to process log lines at query time~\cite{loki-overview}.
+
+Loki also includes the ruler component, which continuously evaluates LogQL queries and can trigger actions based on the results~\cite{loki-overview}.
+
+A typical Loki-based logging stack, as shown in Figure~\ref{fig:loki-pipeline}, consists of three components: an agent, the Loki server, and Grafana.
+An agent, typically Grafana Alloy~\cite{grafana-alloy}, scrapes application logs, adds labels to create streams, and pushes them to Loki via an HTTP API.
+The Loki server ingests the streams, stores log data in an object store, and processes queries.
+Grafana is used to query and visualize the data stored in Loki.
+Alternatively, other tools can query logs via the Loki HTTP API~\cite{loki-overview}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{images/loki-pipeline}
+    \caption[Loki logging pipeline overview]{Loki logging pipeline overview~\cite{loki-overview,loki-architecture}}
+    \label{fig:loki-pipeline}
+\end{figure}
+
+\clearpage
+
+\section{SigNoz}
+\label{sec:signoz-overview}
+
+SigNoz is an open-source observability platform built around OpenTelemetry.
+It collects and analyzes logs, metrics, traces (including distributed traces), and exceptions from instrumented applications and infrastructure, and provides alerting based on the ingested data.
+SigNoz also allows the creation of dashboards for visualizing telemetry data~\cite{signoz:what-is-signoz}.
+
+The SigNoz architecture, as shown in Figure~\ref{fig:signoz-architecture}, consists of three main components: the SigNoz OpenTelemetry Collector, the ClickHouse~\cite{clickhouse} database, and the SigNoz single binary that bundles the backend and the web UI.
+Telemetry is received by the collector, processed and enriched, and then stored in ClickHouse, which is queried by the backend for visualization.
+The SigNoz binary also includes an Open Agent Management Protocol server for managing log pipelines in the collector, a ruler service for evaluating alert rules, and an Alertmanager for alert deduplication, grouping, and notification delivery~\cite{signoz:architecture}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{images/signoz-architecture.pdf}
+    \caption[SigNoz architecture diagram]{SigNoz architecture diagram~\cite{signoz:architecture}}
+    \label{fig:signoz-architecture}
+\end{figure}
+
+
+\chapter{Design of the Monitoring Solution}
+
+The current monitoring approach is mostly alert-based.
+It provides basic availability checks and notifications for a limited set of infrastructure components, which helps detect outages.
+However, it does not provide full observability: logs, traces, and Kubernetes events are not collected and combined to support root-cause analysis.
+
+\section{Requirements and scope}
+
+The monitoring requirements are based on Atos internal notes.
+Based on the stakeholder needs, the functional requirements (FR) and the non-functional requirements (NFR) for the monitoring solution are presented in Table~\ref{tab:fr} and Table~\ref{tab:nfr}.
+
+The implementation and evaluation chapters focus on a Kubernetes test cluster and applications deployed as pods within the cluster.
+Host-level monitoring is evaluated only for the Kubernetes nodes that form the cluster.
+Requirements related to external corporate infrastructure (the VPN and site-to-site connectivity part of FR1), and requirements targeting applications running outside the cluster in FR11, are documented but treated as out of scope for the implementation and evaluation.
+
+\begin{table}[H]
+  \centering
+  \caption[Functional requirements]{Functional requirements for the monitoring solution}
+  \begin{tabularx}{\textwidth}{l|X}
+    ID   & Description \tabularnewline \hline
+    FR1  & The system shall monitor network latency between defined endpoints and verify VPN/site-to-site connectivity using end-to-end reachability checks. \tabularnewline \hline
+    FR2  & The system shall monitor the availability and responsiveness of selected services, including central infrastructure services and host services. \tabularnewline \hline
+    FR3  & The system shall monitor selected hosts by collecting host-level resource metrics and selected read-only host properties. \tabularnewline \hline
+    FR4  & The system shall monitor the expiration of TLS certificates stored in Kubernetes TLS Secrets. \tabularnewline \hline
+    FR5  & The system shall monitor the availability of exposed service entrypoints by performing network and service-level probes. \tabularnewline \hline
+    FR6  & The system shall collect Kubernetes cluster events and support filtering and search per application/namespace. Kubernetes event records shall be enrichable with rule-based categories. \tabularnewline \hline
+    FR7  & The system shall provide namespace-level resource usage metrics for the Kubernetes cluster. \tabularnewline \hline
+    FR8  & The system shall aggregate application logs from pods running in the Kubernetes cluster and provide querying and filtering capabilities. \tabularnewline \hline
+    FR9  & The system shall collect distributed traces and exception stack traces for selected applications. \tabularnewline \hline
+    FR10 & The system shall generate alerts based on defined rules and route notifications to configured channels. \tabularnewline \hline
+    FR11 & The system shall monitor the responsiveness of applications running outside the Kubernetes cluster and centralize their logs. \tabularnewline
+  \end{tabularx}
+\label{tab:fr}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption[Non-functional requirements]{Non-functional requirements for the monitoring solution}
+\begin{tabularx}{\textwidth}{l|X}
+  ID   & Description \tabularnewline \hline
+  NFR1 & Common operational questions about cluster and application health shall be answerable using dashboards without constructing ad-hoc queries. \tabularnewline \hline
+  NFR2 & Monitoring configuration shall be stored as code and versioned in Git. \tabularnewline \hline
+  NFR3 & It shall be possible to onboard new applications into the monitoring system through configuration only, without modifying the monitoring components. \tabularnewline
+\end{tabularx}
+\label{tab:nfr}
+\end{table}
+
+
+\section{Monitoring tools analysis based on requirements}
+
+This section analyzes each monitoring tool against the defined functional and non-functional requirements.
+For every requirement, the tool's coverage is classified as \textit{Covered}, \textit{Partially covered}, or \textit{Not covered}, depending on whether the functionality is available out of the box, available with limitations, or not supported.
+
+\subsection*{Prometheus}
+\label{sec:prometheus-analysis}
+
+\paragraph{FR1 -- Covered.}
+The Prometheus blackbox exporter supports blackbox probing over multiple protocols, including HTTP, TCP, and ICMP, and provides availability checks and latency measurements for configured endpoints~\cite{blackbox-exporter}.
+
+\paragraph{FR2 -- Covered.}
+The availability and responsiveness of infrastructure services can be monitored using the blackbox exporter.
+For host services, the Prometheus node exporter supports monitoring of the host system, including hardware and OS metrics.
+This can be used to monitor the availability of host services by enabling the \texttt{systemd} collector, which exposes the status of services running on the host~\cite{node-exporter}.
+Alternatively, the Prometheus systemd exporter can be used for the same purpose~\cite{systemd-exporter}.
+
+\paragraph{FR3 -- Covered.}
+Host-level resource metrics and read-only host information (e.g.\ OS details) can be collected using the node exporter.
+
+\paragraph{FR4 -- Covered.}
+Prometheus can track certificate expiration using an X.509 exporter, including certificates stored in Kubernetes TLS Secrets~\cite{x509-exporter}.
+
+\paragraph{FR5 -- Covered.}
+The availability of exposed entrypoints can be monitored using the blackbox exporter with network and service-level probes, such as TCP and HTTP probes.
+
+\paragraph{FR6 -- Not covered.}
+The Prometheus event exporter exposes Kubernetes events as metrics, but it does not retain the complete event data (e.g.\ the message field).
+As a result, it does not provide search over event records and does not support rule-based enrichment or categorization of stored events.
+
+\paragraph{FR7 -- Covered.}
+Prometheus can scrape resource usage metrics exposed by \texttt{kubelet} and obtain namespace-level usage by aggregating these metrics using namespace labels~\cite{kubernetes:metrics}.
+
+\paragraph{FR8 -- Not covered.}
+Prometheus does not provide log aggregation or log querying capabilities.
+
+\paragraph{FR9 -- Not covered.}
+Prometheus does not collect or store distributed traces or exception stack traces.
+
+\paragraph{FR10 -- Covered.}
+Prometheus supports rule-based alerting by evaluating alerting rules and sending firing alerts to \texttt{Alertmanager}, which routes notifications to configured receivers.
+
+\paragraph{FR11 -- Partially covered.}
+Prometheus can monitor the responsiveness of applications running outside the Kubernetes cluster using the blackbox exporter and its probes.
+However, Prometheus does not provide centralized log aggregation.
+
+\paragraph{NFR1 -- Covered.}
+Common operational questions about cluster and application health can be answered using pre-built Grafana dashboards provisioned by tools such as \texttt{kubernetes-mixin}~\cite{kubernetes-mixin}.
+
+\paragraph{NFR2 -- Covered.}
+Monitoring configuration can be stored as code and versioned in Git by managing Prometheus alerting and scraping configuration declaratively (e.g., via Prometheus Operator CRDs~\cite{prometheus:operator}) and provisioning Grafana dashboards from version-controlled files.
+
+\paragraph{NFR3 -- Covered.}
+New applications can be onboarded through configuration only by adding scrape targets and alerting rules, without modifying Prometheus components.
+
+
+\subsection*{Icinga}
+
+\paragraph{FR1 -- Covered.}
+The Monitoring Plugins project provides Icinga-compatible plugins for connectivity and latency checks, such as \texttt{check\_icmp}, \texttt{check\_tcp}, \texttt{check\_http}, which can be used to monitor endpoint reachability and response latency~\cite{monitoring-plugins}.
+
+\paragraph{FR2 -- Covered.}
+Infrastructure services can be checked using standard Monitoring Plugins, such as \texttt{check\_http}, \texttt{check\_tcp}, \texttt{check\_dns}, to verify availability and responsiveness.
+Host services state can be monitored using \texttt{systemd}-focused plugin such as \texttt{check\_systemd}~\cite{check-systemd-github} or other service-specific plugins (e.g.\ the Monitoring Plugins \texttt{check\_ssh}).
+
+\paragraph{FR3 -- Covered.}
+The Monitoring Plugins, such as \texttt{check\_load}, \texttt{check\_disk}, and other Nagios community plugins, can be used to monitor host-level resource metrics~\cite{monitoring-plugins}.
+Collecting those metrics requires an integration with an external time-series DB~\cite{icinga-addons}.
+
+Host health indicators can be monitored using Icinga host and service checks (e.g.\ \texttt{check\_ping} and \texttt{check\_ssh}). Read-only host properties can be represented as host metadata.
+Host-level resource metrics can be collected using plugins (as perfdata), but time-series storage requires integration with an external TSDB~\cite{icinga-addons}
+
+\paragraph{FR4 -- Covered.}
+The community \texttt{check\_kubernetes} plugin supports Kubernetes API checks and includes a TLS check to monitor the expiration of certificates stored in Kubernetes Secrets~\cite{check-kubernetes-github}.
+
+\paragraph{FR5 -- Covered.}
+The availability of exposed service entrypoints can be monitored by performing network- and service-level probes using checks such as \texttt{check\_tcp} and \texttt{check\_http} against defined endpoints.
+
+\paragraph{FR6 -- Partially covered.}
+Icinga for Kubernetes collects Kubernetes events as part of the observed cluster state and supports filtering by namespace in the Icinga for Kubernetes Web UI~\cite{icinga-kubernetes-web-security}.
+However, event records are not enrichable with rule-based categories out of the box, as Icinga for Kubernetes does not provide an event processing pipeline.
+
+\paragraph{FR7 -- Partially covered.}
+Icinga for Kubernetes can synchronize metrics from an external Prometheus instance and display resource usage charts in its UI.
+However, namespace-level resource usage aggregation is not provided out of the box~\cite{icinga:kubernetes}.
+
+\paragraph{FR8 -- Not covered.}
+Icinga does not provide log aggregation or log querying capabilities.
+
+\paragraph{FR9 -- Not covered.}
+Icinga does not collect or store distributed traces or exception stack traces.
+
+\paragraph{FR10 -- Covered.}
+Icinga supports rule-based alerting through check results and notification rules, routing alerts to configured recipients and channels using its notification component.
+
+\paragraph{FR11 -- Partially covered.}
+Icinga can monitor the responsiveness of applications running outside the Kubernetes cluster using host and service checks.
+However, Icinga does not provide centralized log aggregation.
+
+\paragraph{NFR1 -- Covered.}
+Common operational questions can be answered using Icinga Web host/service status views and the Icinga for Kubernetes Web UI resource views which include built-in filtering, without the need to construct ad-hoc queries.
+
+\paragraph{NFR2 -- Covered.}
+Core monitoring and notification logic can be stored as code using Icinga DSL and versioned in Git. 
+However, a complete deployment typically includes components with configuration outside the DSL (e.g.\ Icinga Web 2 settings and, if used, Director-managed objects stored in a database).
+
+\paragraph{NFR3 -- Covered.}
+New monitored objects can be onboarded through configuration only by defining new hosts/services and applying existing check commands from the predefined plugin set.
+
+
+\subsection*{Grafana Loki}
+
+\paragraph{FR1 -- Not covered.}
+Loki does not monitor of network latency and connectivity.
+
+\paragraph{FR2 -- Not covered.}
+Loki does not provide availability and responsiveness monitoring.
+
+\paragraph{FR3 -- Not covered.}
+Loki does not collect host-level resource metrics or read-only host properties.
+
+\paragraph{FR4 -- Not covered.}
+Loki does not monitor the expiration of TLS certificates.
+
+\paragraph{FR5 -- Not covered.}
+Loki does not perform network or service-level probes on exposed service entrypoints.
+
+\paragraph{FR6 -- Covered.}
+Kubernetes events can be collected as log records by configuring the Grafana Alloy \texttt{kubernetes\_events} source and forwarded to Loki, where they can be searched and filtered per application/namespace using labels~\cite{loki-src-k8s}.
+Event records can be enriched with rule-based categories by deriving an additional label from event fields using Loki process stages~\cite{loki-pipelines}.
+
+\paragraph{FR7 -- Not covered.}
+Loki does not collect or store Kubernetes resource usage metrics. Therefore, it cannot provide namespace-level resource usage metrics.
+
+\paragraph{FR8 -- Covered.}
+Loki aggregates logs from Kubernetes pods via a log agent such as Grafana Alloy and provides querying and filtering capabilities using LogQL over log streams labeled with Kubernetes metadata~\cite{grafana-alloy-k8s-logs}.
+
+\paragraph{FR9 -- Not covered.}
+Loki does not collect or store distributed traces or exception stack traces.
+
+\paragraph{FR10 -- Covered.}
+Loki supports rule-based alerting based on LogQL queries via the ruler component and can route notifications through Alertmanager. 
+
+\paragraph{FR11 -- Partially covered.}
+Loki can centralize logs from applications running outside the Kubernetes cluster by deploying a log agent, such as Grafana Alloy, on the external hosts and forwarding logs to Loki.
+However, Loki does not provide application responsiveness monitoring.
+
+\paragraph{NFR1 -- Covered.}
+Common operational questions about application logging can be answered using Grafana dashboards and saved LogQL-based views.
+
+\paragraph{NFR2 -- Covered.}
+Loki and its log collection pipeline can be managed as code by maintaining Loki and log agent configuration as YAML files versioned in Git. 
+Grafana dashboards can be provisioned from version-controlled dashboard definitions.
+
+\paragraph{NFR3 -- Covered.}
+New applications can be onboarded through configuration only by updating the log agent scrape configuration and labels to include their log streams.
+
+
+\subsection*{SigNoz}
+
+\paragraph{FR1 -- Partially covered.}
+OpenTelemetry Collector supports the availability probing using receivers such as \texttt{httpcheck} and \texttt{tcpcheck}.
+However, ICMP-based probing is not available, which limits connectivity verification to TCP endpoints~\cite{signoz-health-check-monitoring}.
+
+\paragraph{FR2 -- Partially covered.}
+
+SigNoz does not provide monitoring of host services.
+The availability and responsiveness of infrastructure services can be monitored using the OpenTelemetry Collector with receivers such as \texttt{httpcheck} and \texttt{tcpcheck}.
+However, ICMP-based probing is not available, which limits connectivity verification to TCP endpoints.
+
+\paragraph{FR3 -- Partially covered.}
+Host-level resource metrics can be collected using the OpenTelemetry Collector \texttt{hostmetrics} receiver~\cite{signoz-hostmetrics}.
+Host properties can be attached as OpenTelemetry resource attributes using the configured \texttt{resourcedetection} processor~\cite{otel-resource-detection}.
+
+\paragraph{FR4 -- Not covered.}
+SigNoz does not support reading Kubernetes Secret resources to evaluate certificate validity.
+
+\paragraph{FR5 -- Covered.}
+The availability of exposed service entrypoints can be monitored by configuring OpenTelemetry Collector active check receivers, such as \texttt{httpcheck} and \texttt{tcpcheck}.
+
+\paragraph{FR6 -- Covered.}
+Kubernetes events can be ingested as logs by enabling \texttt{k8sEvents} preset in the SigNoz \texttt{k8s-infra} component and then searched/filtered per application/namespace in SigNoz~\cite{signoz-configure-k8s-infra}.
+Event records can be enriched with derived attributes by using SigNoz logs pipelines to transform logs before they are stored~\cite{signoz-log-pipelines}.
+
+\paragraph{FR7 -- Covered.}
+The SigNoz \texttt{k8s-infra} component collects Kubernetes resource usage metrics by enabling the \texttt{kubeletMetrics} preset, and these metrics can then be aggregated at the namespace level~\cite{signoz-configure-k8s-infra}.
+
+\paragraph{FR8 -- Covered.}
+SigNoz supports Kubernetes pod log collection via the \texttt{k8s-infra} component by enabling the \texttt{logsCollection} preset~\cite{signoz-configure-k8s-infra}.
+
+\paragraph{FR9 -- Covered.}
+Distributed traces are collected using OpenTelemetry application instrumentation and ingested by SigNoz through its OpenTelemetry Collector.
+Exception stack traces can be captured in OpenTelemetry as exception events (or attributes) attached to the affected spans~\cite{signoz-exceptions}.
+
+\paragraph{FR10 -- Covered.}
+SigNoz supports rule-based alerting on collected telemetry by evaluating alerting rules and sending firing alerts to its Alertmanager component, which routes notifications to configured channels.
+
+\paragraph{FR11 -- Covered.}
+SigNoz can centralize logs from applications running outside the Kubernetes cluster by deploying an OpenTelemetry Collector on the external hosts and configuring the \texttt{filelog} receiver to ingest log files~\cite{signoz-filelog}. 
+Application responsiveness can be monitored using the configured OpenTelemetry \texttt{httpcheck} or \texttt{tcpcheck} receivers.
+
+
+\paragraph{NFR1 -- Covered.}
+Common operational questions about application performance and behavior can be answered using SigNoz dashboards and built-in views over metrics, logs, and traces.
+
+\paragraph{NFR2 -- Partially covered.}
+SigNoz deployment and telemetry collection can be managed as code by versioning OpenTelemetry Collector configuration in Git, while dashboards and alert rules can be provisioned using its Terraform provider~\cite{signoz-terraform}.
+Log pipelines and notification channels are configured via the UI and are not provisioned declaratively as code~\cite{signoz-log-pipelines, signoz-notification-channel}.
+
+\paragraph{NFR3 -- Covered.}
+New applications can be onboarded through configuration only by enabling telemetry export in the application and sending it to the SigNoz OpenTelemetry Collector endpoint.
+
+\subsection*{Summary}
+
+Tables~\ref{tab:tools-fr-coverage} and~\ref{tab:tools-nfr-coverage} summarize the requirements coverage analysis.
+The symbols \cov, \pcov, and \ncov\ indicate full, partial, and no coverage, respectively.
+\begin{table}[H]
+\centering
+\small
+\caption{Monitoring tools coverage of functional requirements}
+\begin{tabular}{r|c c c c}
+\textbf{Requirement} & \textbf{Prometheus} & \textbf{Icinga} & \textbf{Grafana Loki} & \textbf{SigNoz} \\ \hline
+FR1  & \cov  & \cov  & \ncov & \pcov \\
+FR2  & \cov  & \cov  & \ncov & \pcov \\
+FR3  & \cov  & \cov  & \ncov & \pcov \\
+FR4  & \cov  & \cov  & \ncov & \ncov \\
+FR5  & \cov  & \cov  & \ncov & \cov  \\
+FR6  & \ncov & \pcov & \cov  & \cov  \\
+FR7  & \cov  & \pcov & \ncov & \cov  \\
+FR8  & \ncov & \ncov & \cov  & \cov  \\
+FR9  & \ncov & \ncov & \ncov & \cov  \\
+FR10 & \cov  & \cov  & \cov  & \cov  \\
+FR11 & \pcov & \pcov & \pcov & \cov
+\end{tabular}
+\label{tab:tools-fr-coverage}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Monitoring tools coverage of non-functional requirements}
+\begin{tabular}{r|c c c c}
+\textbf{Requirement} & \textbf{Prometheus} & \textbf{Icinga} & \textbf{Grafana Loki} & \textbf{SigNoz} \\ \hline
+NFR1  & \cov & \cov & \cov & \cov  \\
+NFR2  & \cov & \cov & \cov & \pcov \\
+NFR3  & \cov & \cov & \cov & \cov
+\end{tabular}
+\label{tab:tools-nfr-coverage}
+\end{table}
+
+
+\section{Monitoring solution design}
+
+Based on the requirements-driven analysis of monitoring tools, a concrete monitoring solution is proposed and implemented in the test environment.
+The proposed monitoring solution extends the alert-based baseline by collecting additional telemetry.
+It keeps infrastructure alerting and introduces the collection and analysis of Kubernetes events, application logs, and distributed traces, along with exception stack traces.
+
+Prometheus and SigNoz are selected as the core components of the solution, which cover the infrastructure monitoring and application observability requirements, with separate responsibilities.
+\begin{itemize}
+  \item \textbf{Prometheus}
+  Prometheus is responsible for infrastructure monitoring in the Kubernetes environment.
+  This includes endpoint probing and availability checks, collection of host- and cluster-level metrics, monitoring of namespace-level resource usage, monitoring of TLS certificate expiration, and infrastructure alerting. 
+  Therefore, Prometheus is responsible for FR1, FR2, FR3, FR4, FR5, FR7, and the infrastructure part of FR10.
+
+  \item \textbf{SigNoz}
+  SigNoz is responsible for application observability in the Kubernetes environment.
+  This includes centralized log collection and querying, distributed tracing for selected applications, collection and search of Kubernetes events and workload-related telemetry, as well as application-oriented alerting. 
+  Therefore, SigNoz is responsible for FR6, FR8, FR9, FR11, and the application part of FR10.
+\end{itemize}
+
+Figure~\ref{fig:uml-deployment-diagram} shows a deployment view of the proposed monitoring solution within a Kubernetes cluster, organized by Kubernetes namespaces. 
+A GitOps operator maintains the desired state of all deployed components by synchronizing their Kubernetes manifests from a Git repository.
+Prometheus scrapes metrics exposed by exporters and evaluates alert rules, while Alertmanager routes notifications to configured recipients and Grafana queries and visualizes the collected metrics. 
+Instrumented applications export telemetry via the OpenTelemetry Protocol (OTLP)~\cite{otel-otlp} to the SigNoz OpenTelemetry Collector, which ingests the data into ClickHouse and visualizes it through the SigNoz UI.
+Kubernetes events and pod logs are collected by a dedicated cluster telemetry agent and forwarded to the collector.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/uml-deployment-diagram.pdf}
+    \caption{UML deployment diagram of the monitoring solution}
+    \label{fig:uml-deployment-diagram}
+\end{figure}
+
+Icinga and Grafana Loki were analyzed, but are not part of the final design.
+Using Icinga would duplicate endpoint probing and availability checks that Prometheus already provides.
+Adding Grafana Loki to the system would introduce a second logging backend. 
+This would either duplicate log ingestion or require an additional forwarding pipeline between backends, since SigNoz already provides log collection and querying.
+
+
+\chapter{Implementation}
+
+\section{Test envrionment}
+
+The test environment is a Kubernetes cluster deployed using K3s, a lightweight Kubernetes distribution, and managed by Argo CD, which implements a GitOps workflow for application deployment~\cite{k3s, argocd}.
+Due to limited compute resources, the cluster consists of two nodes: one control-plane node and one worker node.
+To maximize resource utilization, workloads are allowed to be scheduled on both nodes.
+
+The cluster hosts the monitoring solution along with the OpenTelemetry Demo application, which is deployed as the test workload.
+The demo includes a built-in load generator that executes user-like scenarios to simulate application traffic and produce telemetry signals~\cite{otel-demo-github}.
+
+External access to web UIs is provided via Traefik, the default ingress~\cite{kubernetes-ingress} controller in K3s~\cite{k3s-traefik}.
+Web interfaces are exposed using host-based ingress rules and HTTP only.
+To avoid managing DNS records in the test environment, service hostnames are generated using \path{sslip.io} DNS service, which resolves names of the form \path{<service>.<node-ip>.sslip.io} to the corresponding node IP address~\cite{sslipio}.
+
+The test environment is hosted on the OpenStack infrastructure provided by CTU FIT, and consists of two virtual machine instances, as described in Table~\ref{tab:test-vms}.
+The virtual machine characteristics were selected to meet the documented minimum requirements of the components deployed in the test environment~\cite{k3s-requirements, signoz-requirements, otel-demo-requirements, grafana-requirements}.
+\begin{table}[H]
+  \centering
+  \caption{Test environment virtual machine characteristics}
+\begin{tabular}{l|c|c|c|l|l}
+  \multicolumn{1}{c|}{\textbf{Node}} & \multicolumn{1}{c|}{\textbf{vCPU}} & \multicolumn{1}{c|}{\textbf{RAM}} & \multicolumn{1}{c|}{\textbf{Disk}} & \multicolumn{1}{c|}{\textbf{OS version}} & \multicolumn{1}{c}{\textbf{IP address}}  \tabularnewline \hline
+  Control plane & 4 & 8~GiB & 80~GiB & Ubuntu~22.04 & \texttt{10.119.68.38} \tabularnewline \hline
+  Worker node & 4 & 8~GiB & 80~GiB & Ubuntu~22.04 & \texttt{10.119.71.25} \tabularnewline
+\end{tabular}
+\label{tab:test-vms}
+\end{table}
+
+
+The K3s control plane is deployed by installing the K3s server on the control plane node using the script \path{infra/install-k3s-server.sh}, while worker nodes are added by installing the K3s agent using the script \path{infra/install-k3s-worker.sh}.
+The full script contents are provided in the attachment archive in the \path{infra} directory.
+Both scripts pin the K3s version via the \texttt{INSTALL\_K3S\_VERSION} environment variable and execute the official installer fetched from \url{https://get.k3s.io}.
+The server script runs the installer in \texttt{server} mode, configures access to the Kubernetes API, and sets \texttt{kubeconfig} permissions to allow non-root usage. 
+After the server installation completes, it retrieves the cluster join token, which is then used by the worker script to join the node to the cluster.
+The worker script expects the server IP address and the join token as arguments, and runs the installer in \texttt{agent} mode. 
+Once completed, the node registers with the control plane and can be verified using \texttt{kubectl get nodes} on the server node.
+
+Argo CD is installed using the script \path{infra/install-argocd.sh}.
+It deploys Argo CD into a \texttt{argocd} namespace by applying the official installation manifests.
+The script retrieves the control plane node's internal IP address, constructs the Argo CD hostname as \texttt{argocd.10.119.68.38.sslip.io} and creates an Ingress rule for this hostname to access the Argo CD web UI.
+For the test environment, the \texttt{argocd-server} deployment is patched to run with the \texttt{--insecure} argument, enabling HTTP access.
+Optionally, the script can configure a Git repository in Argo CD by creating a repository secret in the \texttt{argocd} namespace when a \texttt{REPO\_URL}, \texttt{REPO\_USERNAME}, and \texttt{REPO\_PASSWORD} are provided.
+Finally, it prints the initial \texttt{admin} credentials.
+
+Table~\ref{tab:test-env-components} summarizes the components and their versions used in the test environment.
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Test environment components versions}
+  \begin{tabular}{l|l}
+    \multicolumn{1}{c|}{\textbf{Component}} & \multicolumn{1}{c}{\textbf{Version}} \tabularnewline \hline
+    \texttt{K3s} & \texttt{v1.33.6+k3s1} \tabularnewline \hline
+    \texttt{Argo CD} & \texttt{v3.2.3} \tabularnewline
+  \end{tabular}
+  \label{tab:test-env-components}
+\end{table}
+
+\section{Deployment}
+
+The monitoring solution and the test workload are deployed to the K3s cluster using Argo CD and Helm.
+Helm is used to install applications from Helm repositories as charts, which render Kubernetes manifests from templates by combining the chart's default values with overrides provided in \texttt{values.yaml} files~\cite{helm-architecture}.
+Each component is represented as a dedicated Argo CD \texttt{Application} resource, which specifies the source repository and the destination namespace in the cluster~\cite{argocd-declarative}.
+The resources for each solution component are defined in YAML manifests and are included in the attachment under \path{argocd/<component>/app.yaml}.
+
+All deployed components follow the same pattern.
+Each deployment uses a Helm chart fetched from the corresponding Helm repository and references its values from the configured Git repository.
+For all components, synchronization is configured as automated with \texttt{prune} and \texttt{selfHeal} options to ensure continuous reconciliation of the deployed state and removal of obsolete resources. 
+The \texttt{CreateNamespace} option is enabled to automatically create the target namespace during the first synchronization~\cite{argocd-application-specs}.
+
+The Prometheus stack is deployed using \texttt{kube-prometheus-stack} chart is sourced from the Prometheus Community Helm repository and pinned to version \texttt{79.12.0}.
+The stack includes Prometheus, Alertmanager, Grafana, Prometheus Operator, \texttt{node-exporter}, and \texttt{kube-state-metrics}, with preinstalled Grafana dashboards and Prometheus rules~\cite{kube-prom-stack-github-repo}.
+The deployment targets the \texttt{prometheus} namespace.
+To avoid the known issues when deploying the Helm chart, the Argo CD server-side apply option is enabled~\cite{kube-prom-stack-deploy-issue}.
+Two additional exporters are deployed in the same namespace.
+The \texttt{blackbox-exporter} chart is sourced from the Prometheus Community Helm repository and pinned to version \texttt{11.6.1}.
+The \texttt{x509-certificate-exporter} chart is sourced from the Enix Helm repository and pinned to version \texttt{3.19.1}.
+
+SigNoz is deployed using \texttt{signoz} chart is sourced from the SigNoz Helm repository and pinned to version \texttt{0.104.1}.
+The deployment targets the \texttt{signoz} namespace.
+The \texttt{k8s-infra} chart is sourced from the SigNoz Helm repository and pinned to version \texttt{0.15.0} is deployed in the same namespace.
+
+The test workload is deployed using \texttt{opentelemetry-demo} chart is sourced from the OpenTelemetry Helm repository and pinned to version \texttt{0.39.0}.
+The deployment targets the \texttt{otel-demo} namespace.
+
+Table~\ref{tab:deployed-components} summarizes the deployed components, their versions, and target namespaces.
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Deployed components versions and target namespaces}
+  \begin{tabular}{l|l|l}
+    \multicolumn{1}{c|}{\textbf{Component}} & \multicolumn{1}{c|}{\textbf{Version}} & \multicolumn{1}{c}{\textbf{Namespace}} \tabularnewline \hline
+    \texttt{kube-prometheus-stack} & \texttt{79.12.0} & \texttt{prometheus} \tabularnewline \hline
+    \texttt{blackbox-exporter} & \texttt{11.6.1} & \texttt{prometheus} \tabularnewline \hline
+    \texttt{x509-certificate-exporter} & \texttt{3.19.1} & \texttt{prometheus} \tabularnewline \hline
+    \texttt{SigNoz} & \texttt{0.104.1} & \texttt{signoz} \tabularnewline \hline
+    \texttt{k8s-infra} & \texttt{0.15.0} & \texttt{signoz} \tabularnewline \hline
+    \texttt{OpenTelemetry Demo} & \texttt{0.39.0} & \texttt{otel-demo} \tabularnewline
+  \end{tabular}
+  \label{tab:deployed-components}
+\end{table}
+
+A deployment is considered successful when the corresponding Argo CD application reaches the \texttt{Synced} and \texttt{Healthy} states and when long-running pods in the target namespace are in the \texttt{Running} state.
+The deployment was verified using the following commands:
+
+\begin{lstlisting}[language=bash,
+  caption={Commands to verify the deployed components},
+  label={lst:verify-deploy}
+]
+# Argo CD Applications
+kubectl -n argocd get applications
+
+# Prometheus namespace
+kubectl -n prometheus get pods
+
+# SigNoz namespace
+kubectl -n signoz get pods
+
+# OpenTelemetry Demo namespace
+kubectl -n otel-demo get pods
+\end{lstlisting}
+
+The full console output is included in the attachment file \path{outputs/deployment-verification-output.txt}.
+
+
+\section{Configuration}
+
+All configuration and additional manifest files are stored in a dedicated Git repository hosted on the CTU FIT GitLab server and organized under the \path{argocd/<app_name>/} directory structure.
+This repository serves as the single source of truth for the monitoring solution configuration in the test cluster.
+The same directory structure is used in the attachment.
+
+Table~\ref{tab:ingress-hostnames} lists the Ingress hostnames used to access exposed web interfaces in the test cluster.
+\begin{table}[H]
+  \centering
+  \caption{Ingress hostnames for exposed services}
+  \begin{tabular}{l|l}
+    \multicolumn{1}{c|}{\textbf{Service}} & \multicolumn{1}{c}{\textbf{Ingress hostname}} \tabularnewline \hline
+    Grafana & \path{grafana.10.119.68.38.sslip.io} \tabularnewline \hline
+    SigNoz UI & \path{signoz.10.119.68.38.sslip.io} \tabularnewline \hline
+    OpenTelemetry Demo & \path{demo.10.119.68.38.sslip.io} \tabularnewline \hline
+    Prometheus UI & \path{prometheus.10.119.68.38.sslip.io} \tabularnewline \hline
+    Alertmanager UI & \path{alertmanager.10.119.68.38.sslip.io} \tabularnewline \hline
+    Blackbox exporter UI & \path{blackbox.10.119.68.38.sslip.io} \tabularnewline
+  \end{tabular}
+  \label{tab:ingress-hostnames}
+\end{table}
+
+
+\subsection*{Prometheus}
+
+The Prometheus stack configuration is stored in \path{argocd/prometheus/values.yaml}.
+Grafana is configured with the \texttt{admin:admin} credentials and exposed via Ingress to provide access to dashboards.
+Prometheus and Alertmanager UIs are also exposed for debugging purposes via Ingress and are not required for regular monitoring.
+Prometheus is configured to discover \texttt{ServiceMonitor}, \texttt{PrometheusRule}, and \texttt{Probe} custom resources without requiring them to be labeled with the Helm release name.
+The node exporter is configured to enable a \texttt{systemd} collector.
+
+A dedicated alert rule is added to validate the blackbox exporter probe results. 
+The rule is defined as a \texttt{PrometheusRule} custom resource stored in \path{argocd/prometheus/manifests/rules/blackbox.yaml} and triggers an alert when a blackbox probe reports failure.
+Notification routing is configured using an \texttt{AlertmanagerConfig} resource stored in \path{argocd/prometheus/manifests/amconfigs/webhooksite.yaml}.
+The configuration defines a dedicated receiver that forwards notifications to a webhook endpoint.
+The route matches only alerts labeled with \texttt{notify=webhooksite}, groups alerts by \texttt{alertname}, and defines notification intervals.
+
+Probe targets are defined as \texttt{Probe} resources stored in the \path{argocd/prometheus/manifests/probes/} directory.
+Three separate \texttt{Probe} manifests are used for HTTP, TCP, and ICMP checks.
+Each \texttt{Probe} uses the blackbox exporter service as the prober endpoint and defines the corresponding module, along with a list of monitored targets.
+
+The blackbox exporter configuration is stored in \path{argocd/blackbox-exporter/values.yaml}.
+To support ICMP probing, the exporter container is granted the \texttt{NET\_RAW} Linux capability.
+The configuration defines probing modules for HTTP, TCP connectivity, and ICMP reachability.
+For debugging purposes, the blackbox exporter UI is exposed via Ingress and is not required for regular monitoring.
+
+The x509 certificate exporter configuration is stored in \path{argocd/x509-exporter/values.yaml}.
+The values enable provisioning of a preconfigured Grafana dashboard and creation of \texttt{PrometheusRule} resources for certificate expiration alerting.
+
+\subsection*{SigNoz}
+
+The SigNoz configuration is stored in \path{argocd/signoz/values.yaml} and enables an Ingress resource to expose the SigNoz UI.
+The \texttt{k8s-infra} telemetry collector for SigNoz is configured using values stored in \path{argocd/k8s-infra/values.yaml}.
+Its components are installed in the \texttt{signoz} namespace and forward collected data to the SigNoz OpenTelemetry Collector endpoint.
+The configuration enables Kubernetes events and pod log collection, while excluding logs from system workloads in the \texttt{kube-system} namespace.
+The \texttt{kubernetesAttributes} preset is enabled to enrich collected events and logs with Kubernetes metadata.
+
+The initial SigNoz admin account is created through the SigNoz UI during the first login after deployment, as shown in Figure~\ref{fig:signoz-create-admin-account}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=7.5cm,keepaspectratio]{images/signoz-create-account.png}
+    \caption{Initial admin account creation in SigNoz}
+    \label{fig:signoz-create-admin-account}
+\end{figure}
+
+Alert channels for SigNoz alerts can be created through the SigNoz UI under \texttt{Settings $\rightarrow$ Notification Channels $\rightarrow$ New Alert Channel}.
+Programmatic configuration is also possible through the SigNoz API, which is imperative rather than declarative and is not considered in this thesis.
+For evaluation purposes, a webhook-based notification channel is created, as shown in Figure~\ref{fig:signoz-create-alert-channel}.
+This channel sends HTTP requests containing alert details to a configured webhook URL.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=7.5cm,keepaspectratio]{images/signoz-create-alert-channel.png}
+    \caption{Alert channel creation in SigNoz}
+    \label{fig:signoz-create-alert-channel}
+\end{figure}
+
+To validate the SigNoz alerting pipeline, a test alert rule is created based on application traces.
+Alert rules can be configured through the web UI under \texttt{Alerts $\rightarrow$ New Alert} or declaratively as code using Terraform.
+For simplicity, the alert is created through the web UI, as shown in Figure~\ref{fig:signoz-create-alert-rule}.
+The rule filters trace spans with HTTP 5xx responses and evaluates the total number of matching spans.
+A notification is sent when the total exceeds 10 within the last 5 minutes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/signoz-create-alert-rule.png}
+    \caption{Alert rule creation in SigNoz}
+    \label{fig:signoz-create-alert-rule}
+\end{figure}
+
+To validate Kubernetes event enrichment, a test log pipeline assigns the \texttt{runtime} category to pod-related events.
+Log pipelines are configured through the SigNoz UI under \texttt{Logs $\rightarrow$ Pipelines $\rightarrow$ New Pipeline}. 
+The pipeline filters events by Kubernetes object kind (Figure~\ref{fig:events-pipeline-filter}). 
+It uses an \texttt{Add} processor to attach a new attribute \texttt{event\_category} with the value \texttt{runtime} (Figure~\ref{fig:events-pipeline-add}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth,height=7cm,keepaspectratio]{images/signoz-pipeline-filter.png}
+  \caption{Pipeline filter by Kubernetes object kind}
+  \label{fig:events-pipeline-filter}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth,height=5cm,keepaspectratio]{images/signoz-pipeline-processor.png}
+  \caption{Pipeline processor adding \texttt{event\_category} attribute}
+  \label{fig:events-pipeline-add}
+\end{figure}
+
+
+\subsection*{OpenTelemetry Demo}
+
+The OpenTelemetry Demo application is configured using Helm values stored in \path{argocd/otel-demo/values.yaml}.
+The chart's built-in observability backends are disabled as they are not required.
+The application is configured to export all telemetry to the SigNoz OpenTelemetry Collector service.
+The \path{frontend-proxy} component is exposed via an Ingress resource, allowing to access to the application's web UI.
+To validate certificate expiration monitoring, additional manifests in \path{argocd/otel-demo/manifests/certs/} provision two Kubernetes TLS Secret objects with different expiration periods.
+To validate SigNoz alerting, the demo application was configured to induce failures in the \texttt{ad} and \texttt{payment} services using feature flags exposed via the \path{/feature} endpoint, which results in error traces.
+
+
+\chapter{Evaluation}
+
+\section{Requirements verification}
+
+\subsection*{Functional requirements verification}
+
+\subsubsection*{Prometheus}
+
+\paragraph{FR1 -- Fulfilled.}
+End-to-end reachability and latency are verified using ICMP blackbox exporter probes against the configured endpoints.
+Figure~\ref{fig:fr1-icmp-probe-status-duration} shows probe status and duration values for the worker node endpoint.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=4.5cm,keepaspectratio]{images/fr1-icmp-probe-status-duration.png}
+    \caption{ICMP probe metrics for worker node}
+    \label{fig:fr1-icmp-probe-status-duration}
+\end{figure}
+
+\paragraph{FR2 -- Fulfilled.}
+Service availability and basic responsiveness are verified using the black exporter TCP probes against the configured service endpoints.
+Figure~\ref{fig:fr2-tcp-probe-status-duration} shows probe status and duration values for the Argo CD server service endpoint.
+Host-level service health is verified using systemd unit state metrics exposed by the node exporter.
+Figure~\ref{fig:fr2-host-level-service-health} shows an example query for the K3s server unit status, where the value \texttt{1} indicates an active state and \texttt{0} otherwise.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr2-tcp-probe-status-duration.png}
+    \caption{TCP probe metrics for Argo CD server}
+    \label{fig:fr2-tcp-probe-status-duration}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr2-host-level-service-health.png}
+    \caption{K3s service health metric}
+    \label{fig:fr2-host-level-service-health}
+\end{figure}
+
+\paragraph{FR3 -- Fulfilled.}
+Host monitoring is verified using host-level resource metrics exposed by the node exporter.
+Figure~\ref{fig:fr3-host-cpu-usage} shows a representative CPU utilization metric for both the control plane and the worker node.
+Other host-level metrics, such as memory, disk, and network usage, can be monitored in a similar manner using the corresponding metrics.
+Read-only host properties are verified by querying the \texttt{node\_uname\_info} metric and retrieving the metric label values, which provide an example of immutable host attributes (Figure~\ref{fig:fr3-host-readonly}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr3-host-cpu-usage.png}
+    \caption{Host CPU utilization metrics}
+    \label{fig:fr3-host-cpu-usage}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=10cm,keepaspectratio]{images/fr3-host-readonly.png}
+    \caption{Read-only host properties exposed by \texttt{node\_uname\_info} metric}
+    \label{fig:fr3-host-readonly}
+\end{figure}
+
+
+\paragraph{FR4 -- Fulfilled.}
+TLS certificate expiration monitoring is verified using metrics exposed by the x509 certificate exporter.
+Figure~\ref{fig:fr4-tls-validity} shows the certificate validity metric for two TLS Secrets provisioned in the demo workload namespace, one of which is intentionally expired.
+The expired certificate is indicated with value \texttt{1}, while the valid certificate is indicated with value \texttt{0}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr4-tls-validity.png}
+    \caption{Demo application TLS certificates validity metric}
+    \label{fig:fr4-tls-validity}
+\end{figure}
+
+\paragraph{FR5 -- Fulfilled.}
+The availability of exposed service entrypoints is verified using HTTP blackbox probe metrics against an Ingress endpoint.
+Figure~\ref{fig:fr5-http-probe-status-duration} shows the probe status and response timing for the demo application endpoint.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr5-http-probe-status-duration.png}
+    \caption{HTTP probe metrics for demo application}
+    \label{fig:fr5-http-probe-status-duration}
+\end{figure}
+
+\paragraph{FR7 -- Fulfilled.}
+Namespace-level resource usage monitoring is verified using a query that calculates CPU usage rates from container metrics and aggregates them into totals per namespace.
+Figure~\ref{fig:fr7-prometheus-resource-usage-per-namespace} shows the resulting time series for all namespaces.
+The same aggregation approach can be applied to other resource metrics, such as memory and network usage.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr7-prometheus-resource-usage-per-namespace.png}
+    \caption{Aggregated CPU usage rate per namespace}
+    \label{fig:fr7-prometheus-resource-usage-per-namespace}
+\end{figure}
+
+\paragraph{FR10 -- Fulfilled.}
+Prometheus alerting is verified by demonstrating a firing alert based on the configured blackbox probe status rule and confirming notification delivery via the configured receiver.
+Figure~\ref{fig:fr10-prometheus-firing-alert} shows the alert in the firing state, while Figure~\ref{fig:fr10-prometheus-alert-webhook} confirms that the webhook receives the notification.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr10-prometheus-firing-alert.png}
+    \caption{Firing Prometheus alerts in Grafana}
+    \label{fig:fr10-prometheus-firing-alert}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr10-prometheus-webhook-evidence.png}
+    \caption{Webhook notification evidence for Prometheus alert}
+    \label{fig:fr10-prometheus-alert-webhook}
+\end{figure}
+
+\subsubsection*{SigNoz}
+
+\paragraph{FR6 -- Fulfilled.}
+Kubernetes event collection is verified by inspecting event records collected as logs and applying filtering by Kubernetes metadata.
+Figure~\ref{fig:fr6-signoz-k8s-events} shows representative events filtered by namespace and enriched by the configured pipeline with a category label set to \emph{runtime}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr6-signoz-k8s-events.png}
+    \caption{Kubernetes events in SigNoz filtered by namespace}
+    \label{fig:fr6-signoz-k8s-events}
+\end{figure}
+
+\paragraph{FR8 -- Fulfilled.}
+Application log aggregation is verified by querying pod logs in SigNoz and filtering them using Kubernetes metadata.
+Figure~\ref{fig:fr8-signoz-logs} shows a log query with filtered results by Kubernetes namespace and pod name.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr8-signoz-logs.png}
+    \caption{Pod logs in SigNoz filtered by namespace and pod name}
+    \label{fig:fr8-signoz-logs}
+\end{figure}
+
+\paragraph{FR9 -- Fulfilled.}
+Distributed tracing is verified using traces generated by the instrumented OpenTelemetry Demo application and collected in SigNoz.
+Figure~\ref{fig:fr9-signoz-traces-with-exception} shows a representative trace with an error, including span details and its stack traces.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr9-signoz-traces-with-exception.png}
+    \caption{Trace view in SigNoz showing an error span with exception stack trace}
+    \label{fig:fr9-signoz-traces-with-exception}
+\end{figure}
+
+
+\paragraph{FR10 -- Fulfilled.}
+SigNoz alerting is verified by demonstrating a firing alert produced by the configured rule and confirming notification delivery via the configured channel.
+Figure~\ref{fig:fr10-signoz-firing-alert} shows the alert in the firing state, while Figure~\ref{fig:fr10-signoz-webhook-evidence} confirms that the webhook receiver receives the notification.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr10-signoz-firing-alert.png}
+    \caption{Firing SigNoz alert}
+    \label{fig:fr10-signoz-firing-alert}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/fr10-signoz-webhook-evidence.png}
+    \caption{Webhook notification evidence for SigNoz alert}
+    \label{fig:fr10-signoz-webhook-evidence}
+\end{figure}
+
+
+\subsection*{Non-functional requirements verification}
+
+\paragraph{NFR1 -- Fulfilled.}
+Common operational questions about cluster and application health can be answered using dashboards.
+For infrastructure monitoring, the Prometheus stack includes Grafana, which features predefined dashboards to visualize the collected metrics.
+Figure~\ref{fig:nfr1-grafana-dashboard} shows the dashboard \textit{Kubernetes / Compute Resources / Cluster}, which can answer the question "Which namespaces consume the most CPU and memory for the last 20 minutes?".
+For application observability, SigNoz provides template dashboards to visualize collected telemetry.
+Figure~\ref{fig:nfr1-signoz-dashboard} shows an example template dashboard covering service health indicators such as request and error rates, and latencies.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/nfr1-grafana-dashboard.png}
+    \caption{Grafana dashboard showing cluster namespace-level CPU and memory usage}
+    \label{fig:nfr1-grafana-dashboard}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/nfr1-signoz-dashboard.png}
+    \caption{SigNoz dashboard showing service health indicators}
+    \label{fig:nfr1-signoz-dashboard}
+\end{figure}
+
+\paragraph{NFR2 -- Partially fulfilled.}
+The monitoring solution is mostly managed as code and versioned in Git.
+The component deployments and core configuration are stored as Helm \path{values.yaml} files and Kubernetes manifests in a dedicated repository.
+Figure~\ref{fig:nfr2-gitlab-repo} illustrates the Git repository structure for the Prometheus component under \path{argocd/prometheus/}. 
+However, some of SigNoz configuration artifacts, such as dashboards and alert rules, were created via the web UI for simplicity and were not provisioned declaratively in this implementation.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{images/nfr2-gitlab-repo.png}
+    \caption{Repository structure for Prometheus configuration}
+    \label{fig:nfr2-gitlab-repo}
+\end{figure}
+
+\paragraph{NFR3 -- Fulfilled.}
+New applications can be onboarded into the monitoring solution through configuration changes only.
+A workload is deployed declaratively by defining an Argo CD \texttt{Application} resource.
+Application observability in SigNoz is enabled by instrumenting the application with OpenTelemetry and configuring telemetry export to the SigNoz OpenTelemetry Collector.
+
+
+\section{Benefits compared to alarms-only monitoring}
+
+An alarms-only monitoring approach can detect when a check fails, but it provides limited context for diagnosing the cause.
+The proposed solution extends alerting capabilities with dashboards and additional telemetry signals, thereby reducing the amount of manual investigation required after an alert is triggered.
+
+For infrastructure incidents, the solution provides endpoint and service probes, host-level monitoring, and TLS certificate expiration monitoring.
+Dashboards show both the current state and recent history, which helps identify what changed around the time of the alert.
+Kubernetes events provide additional context about changes in the cluster that can affect infrastructure and workloads.
+
+For application incidents, the solution collects Kubernetes events, application logs, and distributed traces.
+Traces show how a request flows through multiple services and where it fails, while span details provide service context and may include exception information.
+Centralized logs help locate relevant errors within the relevant service.
+
+
+\chapter*{Conclusion}\addcontentsline{toc}{chapter}{Conclusion}\markboth{Conclusion}{Conclusion}
+
+This thesis successfully fulfilled the defined goals.
+Monitoring approaches for containerized environments were analyzed through the main telemetry signals, and representative monitoring tools were reviewed to understand their capabilities.
+Stakeholder needs were collected and translated into functional and non-functional requirements for the monitoring solution.
+VPN/site-to-site connectivity checks and monitoring of applications running outside the cluster were considered out of scope and were neither implemented nor evaluated.
+
+The requirements highlight two main areas: infrastructure monitoring (including availability probes, host-level metrics, TLS certificate monitoring, and alerting) and application observability (such as centralized logs and distributed tracing with stack traces).
+Based on these requirements, the monitoring tools were assessed using a requirements-driven coverage analysis, and a monitoring solution was proposed.
+The proposed design combines tools with clearly separated responsibilities for infrastructure monitoring and application observability.
+
+The solution was implemented in a Kubernetes test cluster and deployed using Argo CD and Helm, with configuration stored in Git.
+A test workload was deployed to generate telemetry signals required for evaluation.
+The deployed solution was evaluated by verifying the fulfillment of in-scope requirements and by comparing the operational workflow with an alarms-only monitoring approach.
+The evaluation confirms that the proposed monitoring solution preserves alerting while adding dashboards and additional telemetry signals, allowing incidents to be investigated with sufficient context rather than relying solely on alarms.
+Most configuration was stored as code in Git, but SigNoz dashboards and alert rules were created via the UI for simplicity and were not provisioned declaratively.
+
+Future improvements can address the parts that were not implemented or evaluated in this work.
+This includes evaluating VPN/site-to-site connectivity checks, extending the solution to cover applications running outside the Kubernetes cluster, and managing SigNoz dashboards and alert rules declaratively to better align with the GitOps approach.

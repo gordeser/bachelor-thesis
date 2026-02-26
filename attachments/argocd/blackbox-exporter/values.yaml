@@ -1,0 +1,30 @@
+# to enable icmp
+securityContext:
+  capabilities:
+    add: ["NET_RAW"]
+
+# for debugging purposes
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    kubernetes.io/ingress.class: traefik
+  hosts:
+    - host: blackbox.10.119.68.38.sslip.io
+      paths:
+        - path: /
+          pathType: Prefix
+
+# https://github.com/prometheus/blackbox_exporter/blob/master/example.yml
+# configure probes
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 5s
+    tcp_connect:
+      prober: tcp
+      timeout: 5s
+    icmp:
+      prober: icmp
+      timeout: 5s

@@ -1,0 +1,20 @@
+otelCollectorEndpoint: signoz-otel-collector.signoz.svc.cluster.local:4317
+namespace: signoz
+
+presets:
+  # enable kubernetes events collector (as logs)
+  k8sEvents:
+    enabled: true
+  
+  # collect pods logs
+  logsCollection:
+    enabled: true
+    blacklist:
+      enabled: true
+      # do not collect logs from pods running in kube-system namespace
+      namespaces:
+        - kube-system
+  
+  # metadata enrichment for events and logs
+  kubernetesAttributes:
+    enabled: true

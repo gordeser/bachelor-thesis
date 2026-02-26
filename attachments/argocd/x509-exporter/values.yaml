@@ -1,0 +1,7 @@
+grafana:
+  # enable provisioning of grafana dashboard
+  createDashboard: true
+
+# create prometheusrule resources to alert on certificate expiration
+prometheusRule:
+  create: true

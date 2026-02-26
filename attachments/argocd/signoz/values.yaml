@@ -1,0 +1,12 @@
+signoz:
+  ingress:
+    enabled: true
+    className: traefik
+    annotations:
+      kubernetes.io/ingress.class: traefik
+    hosts:
+      - host: signoz.10.119.68.38.sslip.io
+        paths:
+          - path: /
+            pathType: Prefix
+            port: 8080

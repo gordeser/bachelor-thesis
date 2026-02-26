@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: icmp-nodes
+  namespace: prometheus
+spec:
+  jobName: blackbox-icmp
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.prometheus.svc:9115
+  module: icmp
+  targets:
+    staticConfig:
+      static:
+        - 10.119.68.38
+        - 10.119.71.25
+        - 95.63.11.12  # random non-reachable host

@@ -1,0 +1,254 @@
+%% This is the ctufit-thesis example file. It is used to produce theses
+%% for submission to Czech Technical University, Faculty of Information Technology.
+%%
+%% This is version 1.6.0, built 18. 9. 2025.
+%% 
+%% Get the newest version from
+%% https://gitlab.fit.cvut.cz/theses-templates/FITthesis-LaTeX
+%%
+%%
+%% Copyright 2024, Tomas Novacek
+%% Copyright 2021, Eliska Sestakova and Ondrej Guth
+%%
+%% This work may be distributed and/or modified under the
+%% conditions of the LaTeX Project Public License, either version 1.3
+%% of this license or (at your option) any later version.
+%% The latest version of this license is in
+%%  https://www.latex-project.org/lppl.txt
+%% and version 1.3 or later is part of all distributions of LaTeX
+%% version 2005/12/01 or later.
+%%
+%% This work has the LPPL maintenance status `maintained'.
+%%
+%% The current maintainer of this work is Tomas Novacek (novacto3@fit.cvut.cz).
+%% Alternatively, submit bug reports to the tracker at
+%% https://gitlab.fit.cvut.cz/theses-templates/FITthesis-LaTeX/issues
+%%
+%%
+
+% arara: xelatex
+% arara: biber
+% arara: xelatex
+% arara: xelatex
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CLASS OPTIONS
+% language: czech/english/slovak
+% thesis type: bachelor/master/dissertation/doctoral-report
+% electronic (oneside) or printed (twoside), twoside is default
+% paragraph - if passed, this optional argument sets paragraphs as the deepest level of headers, styles it, numbers it and adds it to Table of Content. Use with care! Normally, it is considered unwise to use it, since it is too deep.
+% colour: bw for black&white OR no option for default colour scheme
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\documentclass[english,bachelor,oneside]{ctufit-thesis}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% FILL IN THIS INFORMATION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\ctufittitle{Comparison of monitoring approaches in containerized environment} % replace with the title of your thesis
+\ctufitauthorfull{Sergei Gordeev} % replace with your full name (first name(s) and then family name(s) / surname(s)) including academic degrees
+\ctufitauthorsurnames{Gordeev} % replace with your surname(s) / family name(s)
+\ctufitauthorgivennames{Sergei} % replace with your first name(s) / given name(s)
+\ctufitsupervisor{Ing.\,Tomáš Vondra,\,Ph.D.} % replace with name of your supervisor/advisor (include academic degrees)
+\ctufitdepartment{Department of Software Engineering} % replace with the department of your defence
+\ctufitprogram{Informatics} % replace with your study program
+\ctufitspecialisation{Software Engineering} % replace with your specialisation
+\ctufityear{2026} % replace with the year of your defence
+\ctufitdeclarationplace{Prague} % replace with the place where you sign the declaration
+\ctufitdeclarationdate{\today} % replace with the date of signature of the declaration
+\ctufitabstractCZE{Tato práce porovnává přístupy k monitorování v kontejnerovém prostředí a navrhuje monitorovací řešení pro testovací Kubernetes cluster.
+Potřeby stakeholderů jsou shromážděny a převedeny do funkčních a nefunkčních požadavků, které jsou poté použity k porovnání monitorovacích nástrojů a návrhu řešení.
+Navrhované řešení je implementováno pomocí GitOps workflow s konfigurací spravovanou jako kód a nasazeno do testovacího clusteru.
+Hodnocení ověřuje splnění požadavků pomocí důkazů z nasazeného řešení a shrnuje výhody ve srovnání s monitorováním pouze pomocí alertů.}
+\ctufitabstractENG{This thesis compares monitoring approaches in a containerized environment and designs a monitoring solution for a Kubernetes test cluster.
+Stakeholder needs are collected and translated into functional and non-functional requirements, which are then used to compare monitoring tools and design the solution.
+The proposed solution is implemented using a GitOps workflow with configuration managed as code and deployed to the test cluster.
+The evaluation verifies the fulfillment of requirements using evidence from the deployed solution and summarizes the benefits compared to monitoring using alerts only.}
+\ctufitkeywordsCZE{monitorovací řešení, observabilita, kontejnerizace, Kubernetes, GitOps, infrastruktura jako kód}
+\ctufitkeywordsENG{monitoring solution, observability, containerization, Kubernetes, GitOps, infrastructure as code}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% END FILL IN
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CUSTOMIZATION of this template
+% Skip this part or alter it if you know what you are doing.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\RequirePackage{iftex}[2020/03/06]
+\iftutex % XeLaTeX and LuaLaTeX
+    \RequirePackage{ellipsis}[2020/05/22] %ellipsis workaround for XeLaTeX
+\else
+    \errmessage{Only compilation with XeLaTeX or LuaLaTeX is allowed}
+    \stop
+\fi
+
+% hyperlinks
+\hypersetup{
+    pdfpagelayout=TwoPageRight,
+    colorlinks=false,
+    allcolors=decoration,
+    pdfborder={0 0 0.1}
+}
+
+% uncomment the following to hide all hyperlinks
+%\hypersetup{hidelinks}
+
+% uncomment the following to change the colour of all hyperlinks to CTU blue
+%\hypersetup{allbordercolors=decoration}
+
+\RequirePackage{pdfpages}[2020/01/28]
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CUSTOMIZATION of this template END
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+%%%%%%%%%%%%%%%%%%%%%%
+% PACKAGES SETTINGS
+% You may choose to modify this part.
+%%%%%%%%%%%%%%%%%%%%%%
+\usepackage{dirtree}
+\usepackage{lipsum,tikz}
+\usepackage[style=iso-numeric]{biblatex}
+\addbibresource{text/bib-database.bib}
+\usepackage{xurl}
+\usepackage{listings} % typesetting of sources
+%\usepackage{minted}
+\usepackage{csquotes}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{float}
+% \usepackage{pifont}
+% \usepackage{placeins}
+\newcommand{\cov}{%
+  \tikz[baseline=-0.6ex]\fill (0,0) circle (0.65ex);%
+}
+
+\newcommand{\ncov}{%
+  \tikz[baseline=-0.6ex]\draw (0,0) circle (0.65ex);%
+}
+
+\newcommand{\pcov}{%
+  \tikz[baseline=-0.6ex]{%
+    \draw (0,0) circle (0.65ex);
+    \begin{scope}
+      \clip (0,0) circle (0.65ex);
+      \fill (-0.65ex,-0.65ex) rectangle (0,0.65ex);
+    \end{scope}
+  }%
+}
+
+%%%%%%%%%%%%%%%%%%%%%%
+% PACKAGES SETTINGS END
+%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{document}
+\frontmatter\frontmatterinit % do not remove these two commands
+
+\thispagestyle{empty}\maketitle\thispagestyle{empty}\cleardoublepage % do not remove these four commands
+
+\includepdf[pages={1-}]{assignment.pdf} % replace this file with your thesis assignment generated from ProjectsFIT
+
+\imprintpage % do not remove this command
+\stopTOCentries
+
+%%%%%%%%%%%%%%%%%%%
+% ACKNOWLEDGMENT
+% FILL IN / MODIFY
+% This is a place to thank people for helping you. It is common to thank your supervisor.
+%%%%%%%%%%%%%%%%%%%
+\begin{acknowledgmentpage}
+	I would like to express my sincere gratitude to my supervisor, Ing.\,Tomáš Vondra,\,Ph.D., for his guidance and constructive feedback throughout the preparation of this thesis, which significantly improved its direction and quality.
+  I am also thankful to my family and my girlfriend for their patience, encouragement, and for always believing in me. 
+\end{acknowledgmentpage}
+%%%%%%%%%%%%%%%%%%%
+% ACKNOWLEDGMENT END
+%%%%%%%%%%%%%%%%%%%
+
+
+%%%%%%%%%%%%%%%%%%%
+% DECLARATION
+% FILL IN / MODIFY
+%%%%%%%%%%%%%%%%%%%
+% INSTRUCTIONS
+% ENG: choose one of approved texts of the declaration. DO NOT CREATE YOUR OWN. Find the approved texts at https://courses.fit.cvut.cz/SFE/download/index.html#_documents (document Declaration for FT in English)
+% CZE/SLO: Vyberte jedno z fakultou schvalenych prohlaseni. NEVKLADEJTE VLASTNI TEXT. Schvalena prohlaseni najdete zde: https://courses.fit.cvut.cz/SZZ/dokumenty/index.html#_dokumenty (prohlášení do ZP)
+\begin{declarationpage}
+	I hereby declare that the presented thesis is my own work and that I have cited all sources of information in accordance with the Guideline for adhering to ethical principles when elaborating an academic final thesis.
+	I acknowledge that my thesis is subject to the rights and obligations stipulated by the Act No. 121/2000 Coll., the Copyright Act, as amended, in particular the fact that the Czech Technical University in Prague has the right to conclude a licence agreement on the utilization of this thesis as a school work pursuant of Section 60 (1) of the Act.
+	I declare that I have used AI tools during the preparation and writing of my thesis. I have verified the generated content. I confirm that I am aware that I am fully responsible for the content of the thesis.
+\end{declarationpage}
+%%%%%%%%%%%%%%%%%%%
+% DECLARATION END
+%%%%%%%%%%%%%%%%%%%
+
+% Use one of the two following commands. The first prints abstracts+keywords on two pages, the second puts them on one page (if possible). \printonepageabstract can also accept optional argument that specifies a vertical space before both abstracts (the default is 18 mm).
+\printtwopageabstract
+%\printonepageabstract 
+
+\tableofcontents % do not remove this command
+%%%%%%%%%%%%%%%%%%%%%%
+% list of other contents: figures, tables, code listings, algorithms, etc.
+% add/remove commands accordingly
+%%%%%%%%%%%%%%%%%%%%%%
+\listoffigures % list of figures
+\begingroup
+\let\clearpage\relax
+\listoftables % list of tables. Remove if you do not have any.
+\thectufitlistingscommand{} % list of code listings. Remove if you do not have any.
+% \thectufitlistofalgorithmscommand{} % list of algorithm pseudocodes defined using the algorithm package.
+\endgroup
+%%%%%%%%%%%%%%%%%%%%%%
+% list of other contents END
+%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%%%%
+% ABBREVIATIONS
+% FILL IN / MODIFY
+% OR REMOVE ENTIRELY
+% List the abbreviations in lexicography order.
+%%%%%%%%%%%%%%%%%%%
+\chapter{\thectufitabbreviationlabel}
+ 
+\begin{tabular}{rl}
+  API  & Application Programming Interface \\
+  CPU  & Central Processing Unit \\
+  CRD  & Custom Resource Definition \\
+  CTU  & Czech Technical University \\
+  DB   & Database \\
+  DNS  & Domain Name System \\
+  DSL  & Domain-Specific Language \\
+  FIT  & Faculty of Information Technology \\
+  HTTP & Hypertext Transfer Protocol \\
+  ICMP & Internet Control Message Protocol \\
+  SDK  & Software Development Kit \\
+  TCP  & Transmission Control Protocol \\
+  TLS  & Transport Layer Security \\
+  UI   & User Interface \\
+  VPN  & Virtual Private Network
+\end{tabular}
+
+%%%%%%%%%%%%%%%%%%%
+% ABBREVIATIONS END
+%%%%%%%%%%%%%%%%%%%
+\resumeTOCentries
+\mainmatter\mainmatterinit % do not remove these two commands
+
+
+%%%%%%%%%%%%%%%%%%%
+% THE THESIS
+% MODIFY ANYTHING BELOW THIS LINE
+%%%%%%%%%%%%%%%%%%%
+\include{text/text} % include `text.tex' from `text/' subdirectory
+
+\appendix\appendixinit % do not remove these two commands
+
+% \include{text/appendix} % include `appendix.tex' from `text/' subdirectory
+
+\backmatter % do not remove this command
+
+\printbibliography % print out the BibLaTeX-generated bibliography list
+
+\include{text/medium} % include `medium.tex' from `text/' subdirectory
+
+\end{document}

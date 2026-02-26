@@ -1,0 +1,23 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: webhooksite
+  namespace: prometheus
+spec:
+  route:
+    receiver: webhooksite
+    # send only alerts labeled with "notify: webhooksite"
+    matchers:
+      - name: notify
+        value: webhooksite
+        matchType: "="
+    
+    groupBy: ["alertname"]  # group alerts by alertname
+    groupWait: 1m  # wait 1m to collect alerts to group
+    groupInterval: 5m  # interval to send notification with new collected alerts
+    repeatInterval: 1h  # send notification once 1h if issue is not resolved
+
+  receivers:
+    - name: webhooksite
+      webhookConfigs:
+        - url: "https://webhook.site/41d74427-d44a-4eec-9f23-187c1d0eec7d"

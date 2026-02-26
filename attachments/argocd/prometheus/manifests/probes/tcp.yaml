@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: tcp-endpoints
+  namespace: prometheus
+spec:
+  jobName: blackbox-tcp
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.prometheus.svc:9115
+  module: tcp_connect
+  targets:
+    staticConfig:
+      static:
+        - prometheus-kube-prometheus-prometheus.prometheus.svc:9090
+        - argocd-server.argocd.svc:80
+        - non-existent-service.prometheus.svc:9093

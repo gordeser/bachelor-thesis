@@ -1,0 +1,30 @@
+# disable internal components for monitoring
+opentelemetry-collector:
+  enabled: false
+jaeger:
+  enabled: false
+prometheus:
+  enabled: false
+grafana:
+  enabled: false
+opensearch:
+  enabled: false
+
+default:
+  envOverrides:
+    - name: OTEL_COLLECTOR_NAME
+      value: "signoz-otel-collector.signoz.svc.cluster.local"
+
+components:
+  frontend-proxy:
+    ingress:
+      enabled: true
+      ingressClassName: traefik
+      annotations:
+        kubernetes.io/ingress.class: traefik
+      hosts:
+        - host: demo.10.119.68.38.sslip.io
+          paths:
+            - path: /
+              pathType: Prefix
+              port: 8080

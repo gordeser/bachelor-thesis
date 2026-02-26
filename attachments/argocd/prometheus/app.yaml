@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    # Prometheus Helm chart
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      targetRevision: 79.12.0
+      chart: kube-prometheus-stack
+      helm:
+        releaseName: prometheus
+        valueFiles:
+          - $values/argocd/prometheus/values.yaml
+    
+    # Values configuration
+    - repoURL: https://gitlab.fit.cvut.cz/gordeser/bachelor-thesis-infra.git
+      targetRevision: main
+      ref: values
+    
+    # Additional manifests
+    - repoURL: https://gitlab.fit.cvut.cz/gordeser/bachelor-thesis-infra.git
+      targetRevision: main
+      path: argocd/prometheus/manifests
+      directory:
+        recurse: true
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prometheus
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true  # fix the issue https://github.com/prometheus-operator/prometheus-operator/issues/4439
